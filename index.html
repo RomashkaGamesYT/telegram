@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Покупки с плюсом!</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://code.iconify.design/iconify-icon/1.0.7/iconify-icon.min.js"></script>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        :root {
+            --bg-color: var(--tg-theme-bg-color, #ffffff);
+            --text-color: var(--tg-theme-text-color, #18181b);
+            --hint-color: var(--tg-theme-hint-color, #a1a1aa);
+            --button-color: var(--tg-theme-button-color, #18181b);
+            --button-text-color: var(--tg-theme-button-text-color, #ffffff);
+            --secondary-bg-color: var(--tg-theme-secondary-bg-color, #f4f4f5);
+        }
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            -webkit-tap-highlight-color: transparent;
+        }
+        
+        /* Скрытие скроллбара для нативного вида */
+        ::-webkit-scrollbar { display: none; }
+        * { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        /* Плавное скрытие/появление */
+        .fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Анимация для подсказок продуктов */
+        .suggestion-item {
+            transition: all 0.2s ease;
+        }
+        .suggestion-item:hover {
+            background-color: var(--secondary-bg-color);
+            transform: translateX(4px);
+        }
+    </style>
+</head>
+<body class="font-sans antialiased h-screen w-full flex flex-col overflow-hidden selection:bg-zinc-200">
+
+    <main class="w-full h-full flex flex-col relative">
+        
+        <!-- Заголовок -->
+        <header class="px-5 pt-6 pb-2 shrink-0 flex justify-between items-center z-10 bg-[var(--bg-color)]">
+            <h1 id="header-title" class="text-2xl font-semibold tracking-tight">Покупки</h1>
+        </header>
+
+        <!-- Контейнер экранов -->
+        <div id="screens" class="flex-1 overflow-y-auto pb-32 relative">
+            
+            <!-- 🛒 Экран: Список -->
+            <section id="screen-list" class="block w-full h-full flex flex-col fade-in">
+                <!-- Умный ввод с подсказками продуктов -->
+                <div class="px-5 pb-2 shrink-0 sticky top-0 bg-[var(--bg-color)] z-10">
+                    <form id="add-form" class="relative group">
+                        <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[var(--hint-color)] group-focus-within:text-[var(--button-color)] transition-colors">
+                            <iconify-icon icon="solar:magic-stick-3-linear" class="text-lg" stroke-width="1.5"></iconify-icon>
+                        </div>
+                        <input type="text" id="item-input" placeholder="Хлеб, Молоко 2шт, Яблоки 1кг..." class="w-full bg-[var(--secondary-bg-color)] border border-transparent rounded-2xl py-3.5 pl-10 pr-20 text-sm text-[var(--text-color)] placeholder:text-[var(--hint-color)] focus:outline-none focus:bg-[var(--bg-color)] focus:border-[var(--button-color)] focus:ring-1 focus:ring-[var(--button-color)] transition-all shadow-sm" autocomplete="off">
+                        <button type="submit" class="absolute inset-y-1 right-1 px-4 bg-[var(--button-color)] text-[var(--button-text-color)] rounded-xl text-xs font-medium hover:opacity-90 active:scale-95 transition-all flex items-center justify-center shadow-sm">
+                            Добавить
+                        </button>
+                    </form>
+                    
+                    <!-- Контейнер для подсказок продуктов -->
+                    <div id="suggestions-container" class="mt-2 hidden"></div>
+                </div>
+
+                <!-- Пустое состояние -->
+                <div id="empty-list" class="hidden flex-1 flex flex-col items-center justify-center text-[var(--hint-color)] px-5 pb-10">
+                    <iconify-icon icon="solar:cart-cross-linear" class="text-4xl mb-3 opacity-50" stroke-width="1.5"></iconify-icon>
+                    <p class="text-sm font-medium">Ваш список пуст</p>
+                    <p class="text-xs mt-1 text-center">Добавьте товары через поле выше.<br>Можно вводить списком через запятую.</p>
+                </div>
+
+                <!-- Активный список -->
+                <ul id="active-list" class="px-3 space-y-0.5 pb-4"></ul>
+            </section>
+
+            <!-- 🕒 Экран: История -->
+            <section id="screen-history" class="hidden w-full h-full flex flex-col fade-in">
+                <div class="px-5 pb-2 flex justify-end shrink-0 sticky top-0 bg-[var(--bg-color)] z-10">
+                    <button onclick="clearHistory()" id="clear-history-btn" class="text-xs font-medium text-red-500 hover:text-red-600 transition-colors flex items-center gap-1.5 py-2">
+                        <iconify-icon icon="solar:trash-bin-trash-linear" class="text-sm"></iconify-icon>
+                        Очистить всё
+                    </button>
+                </div>
+
+                <!-- Пустое состояние -->
+                <div id="empty-history" class="hidden flex-1 flex flex-col items-center justify-center text-[var(--hint-color)] px-5 pb-20">
+                    <iconify-icon icon="solar:history-linear" class="text-4xl mb-3 opacity-50" stroke-width="1.5"></iconify-icon>
+                    <p class="text-sm font-medium">История пуста</p>
+                    <p class="text-xs mt-1 text-center">Купленные товары появятся здесь.</p>
+                </div>
+
+                <!-- Список истории -->
+                <ul id="history-list" class="px-3 space-y-0.5 pb-4"></ul>
+            </section>
+
+            <!-- 💳 Экран: Финансы -->
+            <section id="screen-finance" class="hidden w-full h-full flex flex-col fade-in">
+                <div class="px-5 pt-2 pb-6 shrink-0 text-center sticky top-0 bg-[var(--bg-color)] z-10">
+                    <p class="text-xs text-[var(--hint-color)] font-medium uppercase tracking-wider mb-1">Всего потрачено</p>
+                    <h2 id="total-spent" class="text-4xl font-semibold tracking-tight">0 ₽</h2>
+                </div>
+
+                <!-- Пустое состояние -->
+                <div id="empty-finance" class="hidden flex-1 flex flex-col items-center justify-center text-[var(--hint-color)] px-5 pb-20">
+                    <iconify-icon icon="solar:wallet-linear" class="text-4xl mb-3 opacity-50" stroke-width="1.5"></iconify-icon>
+                    <p class="text-sm font-medium">Нет данных</p>
+                    <p class="text-xs mt-1 text-center">Отмечайте покупки, чтобы вести учет.</p>
+                </div>
+
+                <!-- Список финансов -->
+                <ul id="finance-list" class="px-3 space-y-1 pb-4"></ul>
+            </section>
+
+            <!-- 👤 Экран: Профиль -->
+            <section id="screen-profile" class="hidden w-full h-full flex flex-col px-5 pt-6 pb-24 fade-in">
+                <div class="flex flex-col items-center mb-8">
+                    <div class="w-24 h-24 rounded-full bg-[var(--button-color)] flex items-center justify-center text-[var(--button-text-color)] text-4xl font-semibold tracking-tight mb-4 shadow-sm">
+                        <span id="profile-avatar-letter">G</span>
+                    </div>
+                    <h2 id="profile-name" class="text-2xl font-semibold tracking-tight">Guest</h2>
+                </div>
+                
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="bg-[var(--secondary-bg-color)] rounded-3xl p-5 flex flex-col items-center justify-center text-center shadow-sm">
+                        <iconify-icon icon="solar:bag-check-linear" class="text-3xl text-[var(--button-color)] mb-2" stroke-width="1.5"></iconify-icon>
+                        <span id="stat-total-items" class="text-2xl font-semibold tracking-tight">0</span>
+                        <span class="text-xs text-[var(--hint-color)] mt-1 font-medium">Куплено товаров</span>
+                    </div>
+                    <div class="bg-[var(--secondary-bg-color)] rounded-3xl p-5 flex flex-col items-center justify-center text-center shadow-sm">
+                        <iconify-icon icon="solar:wad-of-money-linear" class="text-3xl text-[var(--button-color)] mb-2" stroke-width="1.5"></iconify-icon>
+                        <span id="stat-month-spent" class="text-2xl font-semibold tracking-tight">0 ₽</span>
+                        <span class="text-xs text-[var(--hint-color)] mt-1 font-medium">Траты за месяц</span>
+                    </div>
+                </div>
+            </section>
+
+        </div>
+
+        <!-- Док-панель (iOS 27 Liquid Glass Style) -->
+        <nav class="absolute bottom-6 left-5 right-5 bg-[var(--bg-color)]/60 backdrop-blur-xl border border-[var(--hint-color)]/20 rounded-[30px] px-2 py-3 flex justify-around items-center z-50 shadow-[0_8px_30px_rgb(0,0,0,0.08)]">
+            <button onclick="switchTab('list')" id="tab-list" class="nav-btn flex flex-col items-center gap-1 w-16 text-[var(--button-color)] transition-colors active:scale-95">
+                <iconify-icon icon="solar:cart-large-linear" class="text-2xl" stroke-width="1.5"></iconify-icon>
+                <span class="text-xs font-medium tracking-tight">Список</span>
+            </button>
+            <button onclick="switchTab('history')" id="tab-history" class="nav-btn flex flex-col items-center gap-1 w-16 text-[var(--hint-color)] transition-colors active:scale-95">
+                <iconify-icon icon="solar:history-linear" class="text-2xl" stroke-width="1.5"></iconify-icon>
+                <span class="text-xs font-medium tracking-tight">История</span>
+            </button>
+            <button onclick="switchTab('finance')" id="tab-finance" class="nav-btn flex flex-col items-center gap-1 w-16 text-[var(--hint-color)] transition-colors active:scale-95">
+                <iconify-icon icon="solar:wallet-linear" class="text-2xl" stroke-width="1.5"></iconify-icon>
+                <span class="text-xs font-medium tracking-tight">Финансы</span>
+            </button>
+            <button onclick="switchTab('profile')" id="tab-profile" class="nav-btn flex flex-col items-center gap-1 w-16 text-[var(--hint-color)] transition-colors active:scale-95">
+                <iconify-icon icon="solar:user-linear" class="text-2xl" stroke-width="1.5"></iconify-icon>
+                <span class="text-xs font-medium tracking-tight">Профиль</span>
+            </button>
+        </nav>
+
+    </main>
+
+    <script>
+        // Инициализация Telegram WebApp
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+        const user = tg.initDataUnsafe?.user || { first_name: 'Гость' };
+
+        // Состояние приложения
+        let items = JSON.parse(localStorage.getItem('tg_smart_list_v2')) || [];
+
+        // Кэш продуктов с сервера
+        let productCatalog = [];
+
+        // Загрузка списка продуктов с сервера
+        async function loadProductCatalog() {
+            try {
+                const response = await fetch('/api/products');
+                if (response.ok) {
+                    productCatalog = await response.json();
+                    console.log('Загружено продуктов:', productCatalog.length);
+                } else {
+                    // Если сервер недоступен, используем дефолтный список
+                    productCatalog = [
+                        "Хлеб", "Молоко", "Яйца", "Сыр", "Масло", "Кефир", "Творог", "Сметана",
+                        "Курица", "Говядина", "Свинина", "Рыба", "Колбаса", "Сосиски", "Пельмени",
+                        "Яблоки", "Бананы", "Апельсины", "Лимоны", "Картофель", "Морковь", "Лук", "Капуста",
+                        "Рис", "Гречка", "Макароны", "Соль", "Сахар", "Мука", "Растительное масло", "Чай", "Кофе"
+                    ];
+                }
+            } catch (error) {
+                console.error('Ошибка загрузки каталога продуктов:', error);
+                productCatalog = [
+                    "Хлеб", "Молоко", "Яйца", "Сыр", "Масло", "Кефир", "Творог", "Сметана",
+                    "Курица", "Говядина", "Свинина", "Рыба", "Колбаса", "Сосиски", "Пельмени",
+                    "Яблоки", "Бананы", "Апельсины", "Лимоны", "Картофель", "Морковь", "Лук", "Капуста",
+                    "Рис", "Гречка", "Макароны", "Соль", "Сахар", "Мука", "Растительное масло", "Чай", "Кофе"
+                ];
+            }
+        }
+
+        // Функция поиска подсказок
+        function showSuggestions(query) {
+            const container = document.getElementById('suggestions-container');
+            const input = document.getElementById('item-input');
+            
+            if (!query || query.length < 1) {
+                container.classList.add('hidden');
+                return;
+            }
+
+            const lowerQuery = query.toLowerCase();
+            // Ищем продукты, которые содержат введённый текст
+            let suggestions = productCatalog.filter(product => 
+                product.toLowerCase().includes(lowerQuery)
+            ).slice(0, 5); // Показываем не более 5 подсказок
+            
+            // Также ищем в текущем списке некупленных товаров, чтобы не дублировать
+            const existingItems = items.filter(i => !i.done).map(i => i.text.toLowerCase());
+            suggestions = suggestions.filter(s => !existingItems.includes(s.toLowerCase()));
+            
+            if (suggestions.length === 0) {
+                container.classList.add('hidden');
+                return;
+            }
+            
+            container.classList.remove('hidden');
+            container.innerHTML = `
+                <div class="bg-[var(--secondary-bg-color)] rounded-2xl p-2 shadow-sm border border-[var(--hint-color)]/10">
+                    ${suggestions.map(sug => `
+                        <div class="suggestion-item px-3 py-2 rounded-xl cursor-pointer flex items-center gap-2 transition-all" onclick="addSuggestion('${sug.replace(/'/g, "\\'")}')">
+                            <iconify-icon icon="solar:cart-plus-linear" class="text-sm text-[var(--hint-color)]" stroke-width="1.5"></iconify-icon>
+                            <span class="text-sm font-medium">${sug}</span>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+        
+        // Добавление продукта из подсказки
+        window.addSuggestion = function(productName) {
+            const input = document.getElementById('item-input');
+            input.value = productName;
+            document.getElementById('suggestions-container').classList.add('hidden');
+            // Автоматически добавляем продукт
+            addItem(productName);
+            input.value = '';
+            if (tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+        };
+
+        function saveState() {
+            localStorage.setItem('tg_smart_list_v2', JSON.stringify(items));
+            render();
+        }
+
+        // Логика добавления (Умный ввод)
+        function addItem(text) {
+            const parts = text.split(',').map(p => p.trim()).filter(Boolean);
+            parts.forEach(part => {
+                // Проверяем, нет ли уже такого товара в активном списке
+                const exists = items.some(i => !i.done && i.text.toLowerCase() === part.toLowerCase());
+                if (!exists) {
+                    items.push({ 
+                        id: Date.now().toString() + Math.random().toString().substring(2, 6), 
+                        text: part, 
+                        done: false,
+                        purchasedAt: null,
+                        price: 0
+                    });
+                }
+            });
+            saveState();
+        }
+
+        // Переключение статуса чекбокса
+        window.toggleItem = function(id) {
+            const item = items.find(i => i.id === id);
+            if (item) {
+                item.done = !item.done;
+                item.purchasedAt = item.done ? new Date().toISOString() : null;
+                // Сброс цены при возврате в активный список
+                if (!item.done) item.price = 0; 
+                saveState();
+                if (tg.HapticFeedback) tg.HapticFeedback.selectionChanged();
+            }
+        };
+
+        // Очистка истории
+        window.clearHistory = function() {
+            items = items.filter(i => !i.done);
+            saveState();
+            if (tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
+        };
+
+        // Обновление цены
+        window.updatePrice = function(id, value) {
+            const item = items.find(i => i.id === id);
+            if (item) {
+                item.price = parseFloat(value.replace(',', '.')) || 0;
+                saveState();
+            }
+        };
+        
+        // Удаление товара (свайп или долгое нажатие)
+        window.deleteItem = function(id) {
+            if (confirm('Удалить товар из списка?')) {
+                items = items.filter(i => i.id !== id);
+                saveState();
+                if (tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+            }
+        };
+
+        // Рендер UI
+        function render() {
+            const activeItems = items.filter(i => !i.done).reverse();
+            const historyItems = items.filter(i => i.done).reverse();
+
+            // 1. Рендер Списка
+            const activeListEl = document.getElementById('active-list');
+            const emptyListEl = document.getElementById('empty-list');
+            
+            if (activeItems.length === 0) {
+                emptyListEl.classList.remove('hidden');
+                activeListEl.innerHTML = '';
+            } else {
+                emptyListEl.classList.add('hidden');
+                activeListEl.innerHTML = activeItems.map(item => `
+                    <li class="group relative">
+                        <div class="flex items-center gap-3 p-3 rounded-2xl hover:bg-[var(--secondary-bg-color)] cursor-pointer transition-colors">
+                            <input type="checkbox" class="peer sr-only" id="check-${item.id}" onchange="toggleItem('${item.id}')">
+                            <label for="check-${item.id}" class="w-6 h-6 rounded-full border-[1.5px] border-[var(--hint-color)] flex items-center justify-center peer-checked:bg-[var(--button-color)] peer-checked:border-[var(--button-color)] transition-all shrink-0 cursor-pointer">
+                                <iconify-icon icon="solar:check-read-linear" class="text-[var(--button-text-color)] opacity-0 peer-checked:opacity-100 transition-opacity text-sm" stroke-width="2"></iconify-icon>
+                            </label>
+                            <label for="check-${item.id}" class="text-sm font-medium flex-1 cursor-pointer">${escapeHtml(item.text)}</label>
+                            <button onclick="deleteItem('${item.id}')" class="opacity-0 group-hover:opacity-100 transition-opacity p-1 text-[var(--hint-color)] hover:text-red-500">
+                                <iconify-icon icon="solar:trash-bin-trash-linear" class="text-lg" stroke-width="1.5"></iconify-icon>
+                            </button>
+                        </div>
+                    </li>
+                `).join('');
+            }
+
+            // 2. Рендер Истории
+            const historyListEl = document.getElementById('history-list');
+            const emptyHistoryEl = document.getElementById('empty-history');
+            const clearBtn = document.getElementById('clear-history-btn');
+
+            if (historyItems.length === 0) {
+                emptyHistoryEl.classList.remove('hidden');
+                if (clearBtn) clearBtn.classList.add('hidden');
+                historyListEl.innerHTML = '';
+            } else {
+                emptyHistoryEl.classList.add('hidden');
+                if (clearBtn) clearBtn.classList.remove('hidden');
+                historyListEl.innerHTML = historyItems.map(item => {
+                    const date = item.purchasedAt ? new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(item.purchasedAt)) : '';
+                    return `
+                    <li>
+                        <div class="flex items-center gap-3 p-3 rounded-2xl bg-[var(--secondary-bg-color)]/30">
+                            <div class="w-6 h-6 rounded-full bg-[var(--button-color)] flex items-center justify-center shrink-0">
+                                <iconify-icon icon="solar:check-read-linear" class="text-[var(--button-text-color)] text-sm" stroke-width="2"></iconify-icon>
+                            </div>
+                            <div class="flex-1 flex flex-col">
+                                <span class="text-sm font-medium line-through text-[var(--hint-color)]">${escapeHtml(item.text)}</span>
+                            </div>
+                            <span class="text-xs text-[var(--hint-color)] shrink-0">${date}</span>
+                        </div>
+                    </li>
+                `}).join('');
+            }
+
+            // 3. Рендер Финансов
+            const financeListEl = document.getElementById('finance-list');
+            const emptyFinanceEl = document.getElementById('empty-finance');
+            
+            const totalSpent = historyItems.reduce((sum, item) => sum + (item.price || 0), 0);
+            document.getElementById('total-spent').textContent = `${totalSpent.toLocaleString('ru-RU')} ₽`;
+
+            if (historyItems.length === 0) {
+                emptyFinanceEl.classList.remove('hidden');
+                financeListEl.innerHTML = '';
+            } else {
+                emptyFinanceEl.classList.add('hidden');
+                financeListEl.innerHTML = historyItems.map(item => `
+                    <li class="group flex items-center justify-between p-3 rounded-2xl bg-[var(--secondary-bg-color)]/50 hover:bg-[var(--secondary-bg-color)] transition-colors">
+                        <div class="flex items-center gap-3 overflow-hidden flex-1">
+                            <div class="w-8 h-8 rounded-full bg-[var(--bg-color)] flex items-center justify-center shrink-0 shadow-sm border border-[var(--hint-color)]/10">
+                                <iconify-icon icon="solar:tag-linear" class="text-[var(--button-color)] text-sm" stroke-width="1.5"></iconify-icon>
+                            </div>
+                            <span class="text-sm font-medium truncate pr-2">${escapeHtml(item.text)}</span>
+                        </div>
+                        <div class="relative w-28 shrink-0 flex items-center justify-end">
+                            <input type="number" value="${item.price || ''}" onchange="updatePrice('${item.id}', this.value)" placeholder="0" class="w-full bg-[var(--bg-color)] border border-transparent rounded-xl py-2 pr-7 pl-3 text-sm font-medium text-right focus:outline-none focus:border-[var(--button-color)] focus:ring-1 focus:ring-[var(--button-color)] transition-all shadow-sm">
+                            <span class="absolute right-3 text-sm text-[var(--hint-color)] pointer-events-none">₽</span>
+                        </div>
+                    </li>
+                `).join('');
+            }
+
+            // 4. Рендер Профиля
+            document.getElementById('profile-name').textContent = user.first_name;
+            document.getElementById('profile-avatar-letter').textContent = user.first_name.charAt(0).toUpperCase();
+            document.getElementById('stat-total-items').textContent = historyItems.length;
+            
+            const currentMonth = new Date().getMonth();
+            const currentYear = new Date().getFullYear();
+            const monthSpent = historyItems.reduce((sum, item) => {
+                if(item.purchasedAt) {
+                    const d = new Date(item.purchasedAt);
+                    if(d.getMonth() === currentMonth && d.getFullYear() === currentYear) {
+                        return sum + (item.price || 0);
+                    }
+                }
+                return sum;
+            }, 0);
+            document.getElementById('stat-month-spent').textContent = `${monthSpent.toLocaleString('ru-RU')} ₽`;
+        }
+        
+        // Функция для экранирования HTML
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Навигация (Liquid Glass Transitions)
+        const titles = {
+            'list': 'Покупки',
+            'history': 'История',
+            'finance': 'Финансы',
+            'profile': 'Профиль'
+        };
+
+        window.switchTab = function(tabId) {
+            ['list', 'history', 'finance', 'profile'].forEach(id => {
+                document.getElementById(`screen-${id}`).classList.add('hidden');
+                document.getElementById(`screen-${id}`).classList.remove('block');
+                
+                const btn = document.getElementById(`tab-${id}`);
+                if (btn) {
+                    btn.classList.remove('text-[var(--button-color)]');
+                    btn.classList.add('text-[var(--hint-color)]');
+                }
+            });
+
+            document.getElementById(`screen-${tabId}`).classList.remove('hidden');
+            document.getElementById(`screen-${tabId}`).classList.add('block');
+            
+            const activeBtn = document.getElementById(`tab-${tabId}`);
+            if (activeBtn) {
+                activeBtn.classList.remove('text-[var(--hint-color)]');
+                activeBtn.classList.add('text-[var(--button-color)]');
+            }
+
+            document.getElementById('header-title').textContent = titles[tabId];
+            
+            if (tg.HapticFeedback) tg.HapticFeedback.selectionChanged();
+        };
+        
+        // Обработчик ввода для подсказок с debounce
+        let suggestionTimeout;
+        const inputElement = document.getElementById('item-input');
+        inputElement.addEventListener('input', (e) => {
+            clearTimeout(suggestionTimeout);
+            const value = e.target.value.trim();
+            suggestionTimeout = setTimeout(() => {
+                showSuggestions(value);
+            }, 200);
+        });
+        
+        // Скрываем подсказки при потере фокуса
+        inputElement.addEventListener('blur', () => {
+            setTimeout(() => {
+                document.getElementById('suggestions-container').classList.add('hidden');
+            }, 200);
+        });
+        
+        inputElement.addEventListener('focus', () => {
+            const value = inputElement.value.trim();
+            if (value) showSuggestions(value);
+        });
+
+        // Событие отправки формы
+        document.getElementById('add-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const input = document.getElementById('item-input');
+            if (input.value.trim()) {
+                addItem(input.value);
+                input.value = '';
+                document.getElementById('suggestions-container').classList.add('hidden');
+                if (tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+            }
+        });
+        
+        // Загружаем каталог продуктов и рендерим
+        loadProductCatalog().then(() => {
+            render();
+        });
+    </script>
+
+</body>
+</html>
